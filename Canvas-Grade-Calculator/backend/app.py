@@ -237,28 +237,65 @@ def get_grading_scheme(course_id):
     BASE_URL = get_base_url(canvas_url)
     headers = make_headers(token)
     
+    def normalize(scheme):
+        """Return [{'name': str, 'value': float}] sorted high→low, or None."""
+        if isinstance(scheme, dict):
+            scheme = scheme.get('grading_scheme') or scheme.get('data')
+        if not isinstance(scheme, list) or not scheme:
+            return None
+        out = []
+        for entry in scheme:
+            if isinstance(entry, (list, tuple)) and len(entry) >= 2:
+                name, value = entry[0], entry[1]
+            elif isinstance(entry, dict):
+                name, value = entry.get('name'), entry.get('value')
+            else:
+                continue
+            try:
+                out.append({'name': str(name), 'value': float(value)})
+            except (TypeError, ValueError):
+                continue
+        if not out:
+            return None
+        out.sort(key=lambda e: e['value'], reverse=True)
+        return out
+
     try:
-        # Try to get the course's grading standard
-        course_url = f"{BASE_URL}/courses/{course_id}?include[]=grading_standard"
-        course_response = requests.get(course_url, headers=headers, timeout=10)
-        
+        # 1) The course object can embed the scheme the course actually uses
+        course_url = f"{BASE_URL}/courses/{course_id}"
+        course_response = requests.get(
+            course_url,
+            headers=headers,
+            params={'include[]': ['grading_scheme', 'grading_standard']},
+            timeout=10,
+        )
+
         if course_response.status_code == 200:
             course_data = course_response.json()
-            grading_standard = course_data.get('grading_standard')
-            
-            # Canvas grading_standard can be a dict with 'grading_scheme' key or direct array
-            if grading_standard:
-                # If it's a dict, extract the grading_scheme array
-                if isinstance(grading_standard, dict):
-                    scheme = grading_standard.get('grading_scheme', grading_standard)
-                else:
-                    scheme = grading_standard
-                
-                return jsonify({'grading_scheme': scheme})
-        
-        # If no custom grading standard, return default
+            for key in ('grading_scheme', 'grading_standard'):
+                scheme = normalize(course_data.get(key))
+                if scheme:
+                    return jsonify({'grading_scheme': scheme, 'source': 'course'})
+
+            # 2) Otherwise look up the course's grading standard by id
+            standard_id = course_data.get('grading_standard_id')
+            if standard_id:
+                for path in (f"courses/{course_id}", f"accounts/{course_data.get('account_id')}"):
+                    if 'None' in path:
+                        continue
+                    gs_response = requests.get(
+                        f"{BASE_URL}/{path}/grading_standards/{standard_id}",
+                        headers=headers,
+                        timeout=10,
+                    )
+                    if gs_response.status_code == 200:
+                        scheme = normalize(gs_response.json())
+                        if scheme:
+                            return jsonify({'grading_scheme': scheme, 'source': 'standard'})
+
+        # No custom scheme found; frontend falls back to the default scale
         return jsonify({'grading_scheme': None})
-        
+
     except requests.exceptions.RequestException as e:
         return jsonify({'error': str(e)}), 500
 

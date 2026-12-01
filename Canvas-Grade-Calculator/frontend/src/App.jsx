@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { Analytics } from "@vercel/analytics/react"
 import CountUp from './CountUp'
 import BounceCards from './BounceCards'
+import { gradeBandClass } from './gradeBand'
 import {
   DndContext,
   closestCenter,
@@ -59,7 +60,7 @@ function SortableCourseCard({ course, onClick, displayName }) {
       <h3>{displayName}</h3>
       {course.current_score !== null ? (
         <div className="grade">
-          <span className="grade-letter">{course.current_grade}</span>
+          <span className={`grade-letter ${gradeBandClass(course.current_grade)}`}>{course.current_grade}</span>
           <span className="grade-percent">
             <CountUp 
               from={0} 
@@ -75,6 +76,15 @@ function SortableCourseCard({ course, onClick, displayName }) {
     </div>
   )
 }
+
+// Fallback scale used when a course has no custom grading scheme
+const DEFAULT_GRADING_SCALE = [
+  { name: 'A+', cutoff: 97 }, { name: 'A', cutoff: 93 }, { name: 'A-', cutoff: 90 },
+  { name: 'B+', cutoff: 87 }, { name: 'B', cutoff: 83 }, { name: 'B-', cutoff: 80 },
+  { name: 'C+', cutoff: 77 }, { name: 'C', cutoff: 73 }, { name: 'C-', cutoff: 70 },
+  { name: 'D+', cutoff: 67 }, { name: 'D', cutoff: 63 }, { name: 'D-', cutoff: 60 },
+  { name: 'F', cutoff: 0 }
+]
 
 function App() {
   const [token, setToken] = useState(() => {
@@ -92,6 +102,8 @@ function App() {
   const [droppedAssignments, setDroppedAssignments] = useState({})
   const [currentGrade, setCurrentGrade] = useState(null)
   const [projectedGrade, setProjectedGrade] = useState(null)
+  const [courseGradingScheme, setCourseGradingScheme] = useState(null)
+  const activeCourseIdRef = useRef(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [upcomingAssignments, setUpcomingAssignments] = useState([])
@@ -122,7 +134,8 @@ function App() {
     return saved !== null ? JSON.parse(saved) : true // Default to true
   })
   const [backgroundImage, setBackgroundImage] = useState(() => {
-    return localStorage.getItem('backgroundImage') || 'https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=1920&q=80'
+    // Default to Mountain Peak; a saved choice (including '' for solid dark) is kept
+    return localStorage.getItem('backgroundImage') ?? 'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=1920&q=80'
   })
   const [customCourseNames, setCustomCourseNames] = useState(() => {
     const saved = localStorage.getItem('customCourseNames')
@@ -136,6 +149,7 @@ function App() {
   const [selectedAssignmentDetail, setSelectedAssignmentDetail] = useState(null)
   const [showAssignmentDetail, setShowAssignmentDetail] = useState(false)
   const presetBackgrounds = [
+    { name: 'Solid Dark', url: '' },
     { name: 'Network', url: 'https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=1920&q=80' },
     { name: 'Ocean Waves', url: 'https://images.unsplash.com/photo-1505142468610-359e7d316be0?w=1920&q=80' },
     { name: 'Mountain Peak', url: 'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=1920&q=80' },
@@ -143,7 +157,6 @@ function App() {
     { name: 'Forest Path', url: 'https://images.unsplash.com/photo-1441974231531-c6227db76b6e?w=1920&q=80' },
     { name: 'Desert Dunes', url: 'https://images.unsplash.com/photo-1509316785289-025f5b846b35?w=1920&q=80' },
     { name: 'Northern Lights', url: 'https://images.unsplash.com/photo-1531366936337-7c912a4589a7?w=1920&q=80' },
-    { name: 'Dark Gradient', url: '' },
   ]
 
   const changeBackground = (url) => {
@@ -152,14 +165,14 @@ function App() {
     
     // Apply background with mobile fallback
     const backgroundStyle = url 
-      ? `linear-gradient(135deg, rgba(0, 0, 0, 0.6) 0%, rgba(26, 26, 26, 0.65) 50%, rgba(10, 10, 10, 0.6) 100%), url('${url}')`
-      : 'linear-gradient(135deg, #000000 0%, #1a1a1a 50%, #0a0a0a 100%)'
+      ? `linear-gradient(rgba(8, 12, 20, 0.42), rgba(8, 12, 20, 0.42)), url('${url}')`
+      : 'none'
     
     document.body.style.backgroundImage = backgroundStyle
     document.body.style.backgroundSize = 'cover'
     document.body.style.backgroundPosition = 'center'
     document.body.style.backgroundAttachment = 'fixed'
-    document.body.style.backgroundColor = '#000000' // Fallback color
+    document.body.style.backgroundColor = '#10141c' // Matches --page
   }
 
   // Helper function to get display name (custom or original)
@@ -167,55 +180,37 @@ function App() {
     return customCourseNames[course.id] || course.name
   }
 
-  // Convert score to letter grade using grading scheme
-  const scoreToLetterGrade = (score, gradingScheme) => {
-    if (score === null || score === undefined) {
-      return 'N/A'
+  // Normalize a Canvas grading scheme into [{ name, cutoff }] sorted high→low.
+  // Canvas stores cutoffs as decimals (0.82 = 82%) in either [name, value] or {name, value} form.
+  const normalizeGradingScheme = (gradingScheme) => {
+    if (!Array.isArray(gradingScheme) || gradingScheme.length === 0) {
+      return DEFAULT_GRADING_SCALE
     }
-    
-    // If custom grading scheme provided, use it
-    if (gradingScheme && Array.isArray(gradingScheme)) {
-      // Sort by value descending to check from highest to lowest
-      const sortedScheme = [...gradingScheme].sort((a, b) => {
-        const aVal = Array.isArray(a) ? a[1] : a.value
-        const bVal = Array.isArray(b) ? b[1] : b.value
-        return bVal - aVal
+    const normalized = gradingScheme
+      .map((entry) => {
+        const name = Array.isArray(entry) ? entry[0] : entry?.name
+        const value = Array.isArray(entry) ? entry[1] : entry?.value
+        if (name === undefined || value === undefined || isNaN(parseFloat(value))) return null
+        // Round to avoid float noise like 0.07 * 100 = 7.000000000000001
+        return { name: String(name), cutoff: Math.round(parseFloat(value) * 100 * 10000) / 10000 }
       })
-      
-      for (const entry of sortedScheme) {
-        let name, threshold
-        
-        // Handle both array format [name, value] and object format {name, value}
-        if (Array.isArray(entry)) {
-          name = entry[0]
-          threshold = entry[1] * 100 // Canvas uses decimal (0.84 = 84%)
-        } else if (entry.name && entry.value !== undefined) {
-          name = entry.name
-          threshold = entry.value * 100
-        } else {
-          continue
-        }
-        
-        if (score >= threshold) {
-          return name
-        }
-      }
+      .filter(Boolean)
+      .sort((a, b) => b.cutoff - a.cutoff)
+    return normalized.length > 0 ? normalized : DEFAULT_GRADING_SCALE
+  }
+
+  // Find the letter for a score, plus its cutoff and the next letter up
+  const getLetterGradeInfo = (score, gradingScheme) => {
+    if (score === null || score === undefined || isNaN(score)) return null
+    const scale = normalizeGradingScheme(gradingScheme)
+    const rounded = Math.round(score * 100) / 100 // Canvas compares at 2 decimals
+    const idx = scale.findIndex((entry) => rounded >= entry.cutoff)
+    const i = idx === -1 ? scale.length - 1 : idx
+    return {
+      letter: scale[i].name,
+      cutoff: scale[i].cutoff,
+      next: i > 0 ? scale[i - 1] : null
     }
-    
-    // Default grading scale
-    if (score >= 97) return "A+"
-    else if (score >= 93) return "A"
-    else if (score >= 90) return "A-"
-    else if (score >= 87) return "B+"
-    else if (score >= 83) return "B"
-    else if (score >= 80) return "B-"
-    else if (score >= 77) return "C+"
-    else if (score >= 73) return "C"
-    else if (score >= 70) return "C-"
-    else if (score >= 67) return "D+"
-    else if (score >= 63) return "D"
-    else if (score >= 60) return "D-"
-    else return "F"
   }
 
   // Update custom course name
@@ -487,7 +482,25 @@ function App() {
     setDroppedAssignments({})
     setProjectedGrade(null)
     setHypotheticalAssignments({})
+    setCourseGradingScheme(null)
+    activeCourseIdRef.current = courseId
     setSelectedCourse({ id: courseId, name: 'Loading...', loading: true })
+
+    // Fetch the course's letter-grade cutoffs in the background (non-blocking)
+    fetch(`/api/course/${courseId}/grading-scheme`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token, canvasUrl })
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        const scheme = data?.grading_scheme
+        if (Array.isArray(scheme) && scheme.length > 0) {
+          // Guard against a slower response landing after the user switched courses
+          if (activeCourseIdRef.current === courseId) setCourseGradingScheme(scheme)
+        }
+      })
+      .catch((err) => console.warn('Could not load grading scheme:', err))
 
     // Get course name for logging
     const courseName = courses.find(c => c.id === courseId)?.name || 'Unknown Course'
@@ -872,7 +885,7 @@ function App() {
                 <h3>{getDisplayName(course)}</h3>
                 {course.current_score !== null ? (
                   <div className="grade">
-                    <span className="grade-letter">{course.current_grade}</span>
+                    <span className={`grade-letter ${gradeBandClass(course.current_grade)}`}>{course.current_grade}</span>
                     <span className="grade-percent">
                       <CountUp
                         from={0}
@@ -1117,7 +1130,7 @@ function App() {
                         <div 
                           className="bg-preview" 
                           style={{
-                            backgroundImage: bg.url ? `url('${bg.url}')` : 'linear-gradient(135deg, #000000 0%, #1a1a1a 50%, #0a0a0a 100%)'
+                            backgroundImage: bg.url ? `url('${bg.url}')` : 'none', backgroundColor: 'var(--page)'
                           }}
                         ></div>
                         <span className="bg-preset-name">{bg.name}</span>
@@ -1268,6 +1281,25 @@ function App() {
   };
 
   const transformStyles = generateTransformStyles(bounceCardData.length);
+
+  // Letter grades for the course view's Current / Projected boxes
+  const currentLetterInfo = getLetterGradeInfo(currentGrade, courseGradingScheme)
+  const projectedLetterInfo = projectedGrade !== null
+    ? getLetterGradeInfo(projectedGrade, courseGradingScheme)
+    : null
+
+  // "A starts at 82% · 1.4% to A+" line under a grade box
+  const renderLetterCutoff = (info, score) => {
+    if (!info) return null
+    const toNext = info.next ? Math.max(0, info.next.cutoff - score) : null
+    return (
+      <div className="grade-letter-cutoff">
+        {info.letter} starts at {info.cutoff}%
+        {info.next && ` · ${toNext.toFixed(2)}% to ${info.next.name} (${info.next.cutoff}%)`}
+        {!courseGradingScheme && ' · default scale'}
+      </div>
+    )
+  }
 
   return (
     <div className="container">
@@ -1718,7 +1750,11 @@ function App() {
                 duration={1}
                 className="count-up-text"
               />%
+              {currentLetterInfo && (
+                <span className="grade-letter-badge">{currentLetterInfo.letter}</span>
+              )}
             </div>
+            {renderLetterCutoff(currentLetterInfo, currentGrade)}
           </div>
           {projectedGrade !== null && (
             <>
@@ -1731,7 +1767,17 @@ function App() {
                     duration={1}
                     className="count-up-text"
                   />%
+                  {projectedLetterInfo && (
+                    <span className={`grade-letter-badge ${
+                      currentLetterInfo && projectedLetterInfo.letter !== currentLetterInfo.letter
+                        ? (projectedGrade >= currentGrade ? 'up' : 'down')
+                        : ''
+                    }`}>
+                      {projectedLetterInfo.letter}
+                    </span>
+                  )}
                 </div>
+                {renderLetterCutoff(projectedLetterInfo, projectedGrade)}
               </div>
               <div className="grade-box">
                 <label>Change</label>

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { gsap } from 'gsap';
 import './BounceCards.css';
+import { gradeBandClass } from './gradeBand'
 
 export default function BounceCards({
   className = '',
@@ -129,7 +130,7 @@ export default function BounceCards({
             <h3 className="bounce-card-title">{card.name}</h3>
             {card.grade && (
               <div className="bounce-card-grade">
-                <span className="grade-letter">{card.grade}</span>
+                <span className={`grade-letter ${gradeBandClass(card.grade)}`}>{card.grade}</span>
                 <span className="grade-percent">{card.score}%</span>
               </div>
             )}

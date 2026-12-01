@@ -12,24 +12,23 @@
   position: absolute;
   width: 200px;
   aspect-ratio: 1;
-  border: 3px solid rgba(255, 255, 255, 0.3);
+  border: 3px solid var(--line-strong);
   border-radius: 20px;
   overflow: hidden;
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
   cursor: pointer;
   transition: border-color 0.3s ease;
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--panel);
   backdrop-filter: blur(20px);
 }
 
 .bounce-card:hover {
-  border-color: rgba(99, 102, 241, 0.6);
+  border-color: var(--accent);
   z-index: 10;
 }
 
 .bounce-card.active {
-  border-color: rgba(99, 102, 241, 0.8);
-  box-shadow: 0 0 30px rgba(99, 102, 241, 0.5);
+  border-color: var(--accent);
 }
 
 .bounce-card-content {
@@ -65,11 +64,8 @@
 
 .bounce-card-grade .grade-letter {
   font-size: 2.5rem;
-  font-weight: bold;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
+  font-weight: 800;
+  color: var(--text);
 }
 
 .bounce-card-grade .grade-percent {

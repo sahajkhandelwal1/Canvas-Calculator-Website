@@ -1,5 +1,40 @@
 @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
 
+:root {
+  /* Surfaces: tinted glass over the background photo */
+  --page: #10141c;
+  --panel: rgba(255, 255, 255, 0.09);
+  --panel-solid: rgba(18, 24, 36, 0.92);
+  --glass-blur: blur(24px) saturate(160%);
+  --glass-edge: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  --raised: rgba(255, 255, 255, 0.06);
+  --raised-hover: rgba(255, 255, 255, 0.11);
+  --line: rgba(255, 255, 255, 0.16);
+  --line-strong: rgba(255, 255, 255, 0.26);
+  /* Solid surfaces for data (tables, inputs, summaries) */
+  --solid: #141a26;
+  --solid-2: #1c2433;
+  --solid-line: rgba(255, 255, 255, 0.07);
+
+  /* Text */
+  --text: #f1f3f7;
+  --muted: rgba(241, 243, 247, 0.62);
+  /* Accent: sky blue */
+  --accent: #5aa9ff;
+  --accent-hover: #7bbcff;
+  --accent-ink: #061a33;
+  --accent-soft: rgba(90, 169, 255, 0.16);
+  /* Grade direction */
+  --up: #3dba7e;
+  --down: #e8604c;
+  /* Letter grade bands, green to red */
+  --grade-a: #3dba7e;
+  --grade-b: #a3c94a;
+  --grade-c: #f2c14e;
+  --grade-d: #ef8a3c;
+  --grade-f: #e8604c;
+}
+
 * {
   margin: 0;
   padding: 0;
@@ -10,9 +45,8 @@ body {
   font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  background: 
-    linear-gradient(135deg, rgba(0, 0, 0, 0.6) 0%, rgba(26, 26, 26, 0.65) 50%, rgba(10, 10, 10, 0.6) 100%),
-    url('https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=1920&q=80') center/cover no-repeat fixed;
+  background: var(--page);
+  color: var(--text);
   min-height: 100vh;
   position: relative;
 }
