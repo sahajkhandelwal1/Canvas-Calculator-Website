@@ -134,8 +134,22 @@ function App() {
     return saved !== null ? JSON.parse(saved) : true // Default to true
   })
   const [backgroundImage, setBackgroundImage] = useState(() => {
-    // Default to Mountain Peak; a saved choice (including '' for solid dark) is kept
-    return localStorage.getItem('backgroundImage') ?? 'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=1920&q=80'
+    const MOUNTAIN = 'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=1920&q=80'
+    const NETWORK = 'https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=1920&q=80'
+    const saved = localStorage.getItem('backgroundImage')
+
+    // One-time switch: Network was the old default, so move those users to Mountain Peak.
+    // The flag lets anyone who picks Network again afterwards keep it.
+    if (!localStorage.getItem('bgMigratedFromNetwork')) {
+      localStorage.setItem('bgMigratedFromNetwork', 'true')
+      if (saved === NETWORK) {
+        localStorage.setItem('backgroundImage', MOUNTAIN)
+        return MOUNTAIN
+      }
+    }
+
+    // Default to Mountain Peak; any other saved choice (including '' for solid dark) is kept
+    return saved ?? MOUNTAIN
   })
   const [customCourseNames, setCustomCourseNames] = useState(() => {
     const saved = localStorage.getItem('customCourseNames')
