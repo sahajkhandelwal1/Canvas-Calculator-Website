@@ -164,10 +164,18 @@ function App() {
   const [showAssignmentDetail, setShowAssignmentDetail] = useState(false)
   const presetBackgrounds = [
     { name: 'Solid Dark', url: '' },
-    { name: 'Network', url: 'https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=1920&q=80' },
-    { name: 'Ocean Waves', url: 'https://images.unsplash.com/photo-1505142468610-359e7d316be0?w=1920&q=80' },
     { name: 'Mountain Peak', url: 'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=1920&q=80' },
-    { name: 'City Lights', url: 'https://images.unsplash.com/photo-1514565131-fce0801e5785?w=1920&q=80' },
+    { name: 'Ocean Waves', url: 'https://images.unsplash.com/photo-1505142468610-359e7d316be0?w=1920&q=80' },
+    { name: 'Turquoise Lake', url: 'https://images.unsplash.com/photo-1501785888041-af3ef285b470?w=1920&q=80' },
+    { name: 'Alpine Valley', url: 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?w=1920&q=80' },
+    { name: 'Yosemite Dawn', url: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=1920&q=80' },
+    { name: 'Snowy Summits', url: 'https://images.unsplash.com/photo-1454496522488-7a8e488e8606?w=1920&q=80' },
+    { name: 'Misty Hills', url: 'https://images.unsplash.com/photo-1500534314209-a25ddb2bd429?w=1920&q=80' },
+    // Mostly white photos get a darker tint so text and grade colors stay readable
+    { name: 'Poppy Meadow', url: 'https://images.unsplash.com/photo-1465146344425-f00d5f5c8f07?w=1920&q=80', dim: 0.6 },
+    { name: 'Rolling Hills', url: 'https://images.unsplash.com/photo-1501854140801-50d01698950b?w=1920&q=80' },
+    { name: 'Lakeside Cabin', url: 'https://images.unsplash.com/photo-1470770841072-f978cf4d019e?w=1920&q=80' },
+    { name: 'Above the Clouds', url: 'https://images.unsplash.com/photo-1458668383970-8ddd3927deed?w=1920&q=80', dim: 0.55 },
     { name: 'Forest Path', url: 'https://images.unsplash.com/photo-1441974231531-c6227db76b6e?w=1920&q=80' },
     { name: 'Desert Dunes', url: 'https://images.unsplash.com/photo-1509316785289-025f5b846b35?w=1920&q=80' },
     { name: 'Northern Lights', url: 'https://images.unsplash.com/photo-1531366936337-7c912a4589a7?w=1920&q=80' },
@@ -177,9 +185,10 @@ function App() {
     setBackgroundImage(url)
     localStorage.setItem('backgroundImage', url)
     
-    // Apply background with mobile fallback
+    // Apply background with mobile fallback; bright presets can ask for a darker tint
+    const dim = presetBackgrounds.find((bg) => bg.url === url)?.dim ?? 0.42
     const backgroundStyle = url 
-      ? `linear-gradient(rgba(8, 12, 20, 0.42), rgba(8, 12, 20, 0.42)), url('${url}')`
+      ? `linear-gradient(rgba(8, 12, 20, ${dim}), rgba(8, 12, 20, ${dim})), url('${url}')`
       : 'none'
     
     document.body.style.backgroundImage = backgroundStyle
@@ -1144,7 +1153,8 @@ function App() {
                         <div 
                           className="bg-preview" 
                           style={{
-                            backgroundImage: bg.url ? `url('${bg.url}')` : 'none', backgroundColor: 'var(--page)'
+                            // Small preview image so the picker doesn't load every full-size photo
+                            backgroundImage: bg.url ? `url('${bg.url.replace('w=1920', 'w=400')}')` : 'none', backgroundColor: 'var(--page)'
                           }}
                         ></div>
                         <span className="bg-preset-name">{bg.name}</span>
