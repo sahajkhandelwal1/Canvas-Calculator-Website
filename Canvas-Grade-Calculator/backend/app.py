@@ -621,11 +621,15 @@ def calculate_grade_logic(assignments, assignment_groups, modifications=None):
             droppable = [a for a in all_assignments if not a.get('never_drop', False)]
             droppable_sorted = sorted(droppable, key=lambda x: x['percentage'])
             
-            if drop_lowest > 0 and len(droppable_sorted) > drop_lowest:
-                droppable_sorted = droppable_sorted[drop_lowest:]
-            
-            if drop_highest > 0 and len(droppable_sorted) > drop_highest:
-                droppable_sorted = droppable_sorted[:-drop_highest]
+            # Canvas always keeps at least one score: it drops as many of the
+            # lowest as it can, and skips drop_highest if nothing would be left.
+            droppable_count = len(droppable_sorted)
+            if droppable_count > 0:
+                drop_lowest = min(drop_lowest or 0, droppable_count - 1)
+                drop_highest = drop_highest or 0
+                if drop_lowest + drop_highest >= droppable_count:
+                    drop_highest = 0
+                droppable_sorted = droppable_sorted[drop_lowest:droppable_count - drop_highest]
             
             final_assignments = never_drop_assignments + droppable_sorted
             

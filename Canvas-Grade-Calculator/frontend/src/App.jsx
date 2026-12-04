@@ -704,9 +704,14 @@ function App() {
     setLoading(true)
     try {
       // Filter out dropped assignments and merge hypothetical assignments
-      const filteredAssignments = assignments.filter((_, index) => !droppedAssignments[index])
-
-      const allAssignments = [...filteredAssignments]
+      // What-if scores are keyed by position in `assignments`, so apply them here,
+      // before dropped rows are removed and the positions shift.
+      const allAssignments = []
+      assignments.forEach((submission, index) => {
+        if (droppedAssignments[index]) return
+        const whatIf = modifications[index]
+        allAssignments.push(Number.isFinite(whatIf) ? { ...submission, score: whatIf } : submission)
+      })
 
       Object.entries(hypotheticalAssignments).forEach(([groupId, hypoAssignments]) => {
         hypoAssignments.forEach(hypo => {
@@ -729,7 +734,7 @@ function App() {
         body: JSON.stringify({
           assignments: allAssignments,
           assignment_groups: assignmentGroups,
-          modifications
+          modifications: {}
         })
       })
 
@@ -2015,40 +2020,34 @@ function App() {
             if (totalPossible > 0) {
               categoryAverage = ((totalEarned / totalPossible) * 100).toFixed(2)
             }
-            
-            // Projected average (with modifications, dropped assignments, and hypothetical assignments)
-            // Filter out dropped assignments
-            const nonDroppedAssignments = gradedAssignments.filter(({ index }) => !droppedAssignments[index])
-            
-            // Calculate totals from non-dropped assignments with modifications
-            let projectedEarned = nonDroppedAssignments.reduce((sum, { score, index }) => {
-              const modifiedScore = modifications[index] !== undefined ? modifications[index] : score
-              return sum + (modifiedScore || 0)
-            }, 0)
-            
-            let projectedPossible = nonDroppedAssignments.reduce((sum, { assignment }) => {
-              return sum + (assignment?.points_possible || 0)
-            }, 0)
-            
-            // Add hypothetical assignments for this group
-            const groupHypotheticals = hypotheticalAssignments[groupId] || []
-            groupHypotheticals.forEach(hypo => {
-              if (hypo.score !== '' && hypo.pointsPossible !== '') {
-                projectedEarned += parseFloat(hypo.score) || 0
-                projectedPossible += parseFloat(hypo.pointsPossible) || 0
-              }
-            })
-            
-            if (projectedPossible > 0) {
-              projectedCategoryAverage = ((projectedEarned / projectedPossible) * 100).toFixed(2)
-              
-              // Check if there are any modifications (score changes, dropped assignments, or hypothetical assignments)
-              hasModifications = Object.keys(modifications).some(modIndex => 
-                gradedAssignments.some(({ index }) => index === parseInt(modIndex))
-              ) || Object.keys(droppedAssignments).some(dropIndex => 
-                gradedAssignments.some(({ index }) => index === parseInt(dropIndex))
-              ) || groupHypotheticals.some(hypo => hypo.score !== '' && hypo.pointsPossible !== '')
+          }
+
+          // Projected average: what-if scores (including ones filled in for ungraded
+          // assignments), minus dropped assignments, plus hypothetical assignments
+          let projectedEarned = 0
+          let projectedPossible = 0
+          groupAssignments.forEach(({ score, assignment, index }) => {
+            const pointsPossible = assignment?.points_possible || 0
+            if (pointsPossible <= 0 || droppedAssignments[index]) return
+            const effectiveScore = Number.isFinite(modifications[index]) ? modifications[index] : score
+            if (effectiveScore === null || effectiveScore === undefined) return
+            projectedEarned += effectiveScore
+            projectedPossible += pointsPossible
+          })
+
+          const groupHypotheticals = hypotheticalAssignments[groupId] || []
+          groupHypotheticals.forEach(hypo => {
+            if (hypo.score !== '' && hypo.pointsPossible !== '') {
+              projectedEarned += parseFloat(hypo.score) || 0
+              projectedPossible += parseFloat(hypo.pointsPossible) || 0
             }
+          })
+
+          if (projectedPossible > 0) {
+            projectedCategoryAverage = ((projectedEarned / projectedPossible) * 100).toFixed(2)
+            hasModifications = groupAssignments.some(({ index }) => Number.isFinite(modifications[index]))
+              || gradedAssignments.some(({ index }) => droppedAssignments[index])
+              || groupHypotheticals.some(hypo => hypo.score !== '' && hypo.pointsPossible !== '')
           }
           
           return (
@@ -2073,6 +2072,13 @@ function App() {
                         </span>
                       </>
                     )}
+                  </div>
+                )}
+                {categoryAverage === null && hasModifications && projectedCategoryAverage !== null && (
+                  <div className="category-average">
+                    Average: <span className="average-value">—</span>
+                    <span className="arrow">→</span>
+                    <span className="projected-value positive">{projectedCategoryAverage}%</span>
                   </div>
                 )}
               </div>
