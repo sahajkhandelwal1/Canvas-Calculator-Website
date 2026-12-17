@@ -116,6 +116,11 @@ function App() {
     return saved ? JSON.parse(saved) : {}
   })
   const [hypotheticalAssignments, setHypotheticalAssignments] = useState({})
+  // What-if categories the user adds (e.g. a final exam not in Canvas yet) and
+  // what-if weights for existing categories, keyed by group id
+  const [customGroups, setCustomGroups] = useState([])
+  const [weightOverrides, setWeightOverrides] = useState({})
+  const [collapsedCustomGroups, setCollapsedCustomGroups] = useState({})
   const [showSlowLoadingMessage, setShowSlowLoadingMessage] = useState(false)
   const [loadingProgress, setLoadingProgress] = useState(0)
   const [isInitialLoad, setIsInitialLoad] = useState(true)
@@ -505,6 +510,9 @@ function App() {
     setDroppedAssignments({})
     setProjectedGrade(null)
     setHypotheticalAssignments({})
+    setCustomGroups([])
+    setWeightOverrides({})
+    setCollapsedCustomGroups({})
     setCourseGradingScheme(null)
     activeCourseIdRef.current = courseId
     setSelectedCourse({ id: courseId, name: 'Loading...', loading: true })
@@ -607,8 +615,88 @@ function App() {
     setModifications({})
     setDroppedAssignments({})
     setHypotheticalAssignments({})
+    setCustomGroups([])
+    setWeightOverrides({})
+    setCollapsedCustomGroups({})
     setProjectedGrade(null)
     setShowCalculatePrompt(false)
+  }
+
+  const hasCategoryChanges = customGroups.length > 0 || Object.keys(weightOverrides).length > 0
+  const hasAnyChanges = hasCategoryChanges
+    || Object.keys(modifications).length > 0
+    || Object.keys(droppedAssignments).length > 0
+    || Object.keys(hypotheticalAssignments).length > 0
+
+  const parseWeight = (value) => {
+    const n = parseFloat(value)
+    return Number.isFinite(n) && n > 0 ? n : 0
+  }
+
+  // Canvas groups with what-if weights applied, followed by the user's own categories
+  const getEffectiveGroups = () => [
+    ...assignmentGroups.map(g => (
+      weightOverrides[g.id] !== undefined ? { ...g, group_weight: parseWeight(weightOverrides[g.id]) } : g
+    )),
+    ...customGroups.map(g => ({
+      id: g.id,
+      name: g.name.trim() || 'New Category',
+      group_weight: parseWeight(g.group_weight),
+      rules: {},
+      isCustom: true
+    }))
+  ]
+
+  const isWeightedCourse = assignmentGroups.some(g => g.group_weight > 0)
+
+  const addCustomGroup = () => {
+    // Custom ids are negative so they can never clash with Canvas group ids
+    const id = -Date.now()
+    const usedWeight = getEffectiveGroups().reduce((sum, g) => sum + (g.group_weight || 0), 0)
+    const remaining = Math.max(0, Math.round((100 - usedWeight) * 100) / 100)
+    setCustomGroups(prev => [...prev, {
+      id,
+      name: '',
+      group_weight: isWeightedCourse && remaining > 0 ? String(remaining) : ''
+    }])
+    // Start the new category with one empty score row to fill in
+    setHypotheticalAssignments(prev => ({
+      ...prev,
+      [id]: [{ id: `hypo-${Date.now()}`, name: '', score: '', pointsPossible: '' }]
+    }))
+    setShowCalculatePrompt(true)
+  }
+
+  const toggleCustomGroup = (id) => {
+    setCollapsedCustomGroups(prev => ({ ...prev, [id]: !prev[id] }))
+  }
+
+  const updateCustomGroup = (id, field, value) => {
+    setCustomGroups(prev => prev.map(g => (g.id === id ? { ...g, [field]: value } : g)))
+    setShowCalculatePrompt(true)
+  }
+
+  const removeCustomGroup = (id) => {
+    setCustomGroups(prev => prev.filter(g => g.id !== id))
+    setHypotheticalAssignments(prev => {
+      const updated = { ...prev }
+      delete updated[id]
+      return updated
+    })
+    setShowCalculatePrompt(true)
+  }
+
+  const updateWeightOverride = (group, value) => {
+    setWeightOverrides(prev => {
+      const updated = { ...prev }
+      if (value !== '' && parseFloat(value) === group.group_weight) {
+        delete updated[group.id]
+      } else {
+        updated[group.id] = value
+      }
+      return updated
+    })
+    setShowCalculatePrompt(true)
   }
 
   const handleModification = (index, value) => {
@@ -733,7 +821,7 @@ function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           assignments: allAssignments,
-          assignment_groups: assignmentGroups,
+          assignment_groups: getEffectiveGroups(),
           modifications: {}
         })
       })
@@ -752,7 +840,7 @@ function App() {
     const grouped = {}
     const groupMap = {}
 
-    assignmentGroups.forEach(g => {
+    getEffectiveGroups().forEach(g => {
       groupMap[g.id] = g
       grouped[g.id] = []
     })
@@ -1993,9 +2081,158 @@ function App() {
           <span>💡 Tip: Click on any assignment to view detailed information, comments, and timeline</span>
         </div>
         
+        {(() => {
+          const effectiveGroups = getEffectiveGroups()
+          const totalWeight = Math.round(effectiveGroups.reduce((sum, g) => sum + (g.group_weight || 0), 0) * 100) / 100
+          const usesWeights = totalWeight > 0
+          return (
+            <div className="category-weights">
+              <div className="category-weights-header">
+                <h3>Category Weights</h3>
+                <span className={`weights-total ${usesWeights && totalWeight !== 100 ? 'off' : ''}`}>
+                  {usesWeights ? `Total: ${totalWeight}%` : 'Not weighted'}
+                </span>
+              </div>
+              <p className="category-weights-note">
+                {usesWeights
+                  ? 'Change a weight, or add a category that isn\'t in Canvas yet (like a final exam) to see how it affects your grade.'
+                  : 'This class counts total points, not weighted categories. Add a category to test extra scores, or give categories weights to try a weighted grade.'}
+                {usesWeights && totalWeight < 100 && ' Categories without scores don\'t count yet, so your grade is scaled to the ones that do.'}
+              </p>
+              <div className="category-weights-list">
+                {assignmentGroups.map(g => {
+                  const overridden = weightOverrides[g.id] !== undefined
+                  return (
+                    <div key={g.id} className={`category-weight-row ${overridden ? 'changed' : ''}`}>
+                      <span className="category-weight-name">{g.name}</span>
+                      {overridden && <span className="category-weight-was">was {g.group_weight || 0}%</span>}
+                      <div className="category-weight-input">
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={overridden ? weightOverrides[g.id] : (g.group_weight || 0)}
+                          onChange={(e) => updateWeightOverride(g, e.target.value)}
+                          aria-label={`${g.name} weight`}
+                        />
+                        <span>%</span>
+                      </div>
+                    </div>
+                  )
+                })}
+                {customGroups.map(g => {
+                  const collapsed = !!collapsedCustomGroups[g.id]
+                  const rows = hypotheticalAssignments[g.id] || []
+                  const scored = rows.filter(h => h.score !== '' && parseFloat(h.pointsPossible) > 0)
+                  const earned = scored.reduce((sum, h) => sum + (parseFloat(h.score) || 0), 0)
+                  const possible = scored.reduce((sum, h) => sum + parseFloat(h.pointsPossible), 0)
+                  const average = possible > 0 ? ((earned / possible) * 100).toFixed(2) : null
+                  return (
+                    <div key={g.id} className={`custom-category ${collapsed ? 'collapsed' : ''}`}>
+                      <div className="category-weight-row custom">
+                        <button
+                          onClick={() => toggleCustomGroup(g.id)}
+                          className="category-toggle"
+                          aria-expanded={!collapsed}
+                          title={collapsed ? 'Show assignments' : 'Hide assignments'}
+                        >
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                            <polyline points="6 9 12 15 18 9"/>
+                          </svg>
+                        </button>
+                        <input
+                          type="text"
+                          className="category-name-input"
+                          placeholder="Category name (e.g. Final Exam)"
+                          value={g.name}
+                          onChange={(e) => updateCustomGroup(g.id, 'name', e.target.value)}
+                        />
+                        {average !== null && <span className="custom-category-average">{average}%</span>}
+                        <div className="category-weight-input">
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            placeholder="0"
+                            value={g.group_weight}
+                            onChange={(e) => updateCustomGroup(g.id, 'group_weight', e.target.value)}
+                            aria-label="Category weight"
+                          />
+                          <span>%</span>
+                        </div>
+                        <button
+                          onClick={() => removeCustomGroup(g.id)}
+                          className="remove-hypo-btn"
+                          title="Remove category"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                      {!collapsed && (
+                        <div className="custom-category-body">
+                          {rows.map(hypo => (
+                            <div key={hypo.id} className="custom-assignment-row">
+                              <input
+                                type="text"
+                                placeholder="Assignment name (optional)"
+                                value={hypo.name}
+                                onChange={(e) => updateHypotheticalAssignment(g.id, hypo.id, 'name', e.target.value)}
+                                className="hypo-name-input"
+                              />
+                              <div className="hypo-scores">
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  placeholder="Score"
+                                  value={hypo.score}
+                                  onChange={(e) => updateHypotheticalAssignment(g.id, hypo.id, 'score', e.target.value)}
+                                  className="hypo-score-input"
+                                />
+                                <span>/</span>
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  placeholder="Total"
+                                  value={hypo.pointsPossible}
+                                  onChange={(e) => updateHypotheticalAssignment(g.id, hypo.id, 'pointsPossible', e.target.value)}
+                                  className="hypo-score-input"
+                                />
+                              </div>
+                              <button
+                                onClick={() => removeHypotheticalAssignment(g.id, hypo.id)}
+                                className="remove-hypo-btn"
+                                title="Remove assignment"
+                              >
+                                ✕
+                              </button>
+                            </div>
+                          ))}
+                          {rows.length === 0 && (
+                            <p className="custom-category-empty">No assignments yet. Add one to count this category.</p>
+                          )}
+                          <button onClick={() => addHypotheticalAssignment(g.id)} className="add-assignment-link">
+                            + Add Assignment
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+              <button onClick={addCustomGroup} className="add-hypo-btn">
+                + Add Category
+              </button>
+            </div>
+          )
+        })()}
+
         {Object.entries(grouped).map(([groupId, groupAssignments]) => {
           const group = groupMap[groupId]
-          if (!group || groupAssignments.length === 0) return null
+          // Custom categories are edited in the Category Weights panel above
+          if (!group || group.isCustom) return null
+          // Show empty categories that carry weight, so the user can put what-if scores in them
+          if (groupAssignments.length === 0 && !(group.group_weight > 0)
+            && !(hypotheticalAssignments[groupId]?.length > 0)) return null
           
           // Calculate category average (current and projected)
           const gradedAssignments = groupAssignments.filter(({ score, assignment }) => {
@@ -2209,13 +2446,13 @@ function App() {
           <button 
             onClick={resetAllChanges}
             className="reset-btn"
-            disabled={Object.keys(modifications).length === 0 && Object.keys(droppedAssignments).length === 0 && Object.keys(hypotheticalAssignments).length === 0}
+            disabled={!hasAnyChanges}
           >
             Reset All Changes
           </button>
           <button 
             onClick={calculateProjectedGrade} 
-            disabled={loading || (Object.keys(modifications).length === 0 && Object.keys(hypotheticalAssignments).length === 0 && Object.keys(droppedAssignments).length === 0)}
+            disabled={loading || !hasAnyChanges}
             className="calculate-btn"
           >
             {loading ? 'Calculating...' : 'Calculate Projected Grade'}
