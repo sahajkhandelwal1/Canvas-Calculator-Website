@@ -5,6 +5,51 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Canvas Plus</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+
+    <!-- Move visitors from old addresses to usecanvascalc.com, bringing their saved
+         login and settings. Browser storage is tied to the address, so the old site
+         packs it into the URL fragment (never sent to a server) and the new site
+         saves it, then removes it from the address bar. Runs before anything else. -->
+    <script>
+      (function () {
+        var NEW_ORIGIN = 'https://usecanvascalc.com'
+        var OLD_HOSTS = ['canvascalculator.xyz', 'www.canvascalculator.xyz', 'canvascalculator.vercel.app', 'app.usecanvascalc.com']
+        var PREFIX = '#cpMigrate='
+        var MAX_URL = 1500000 // stay well under browser URL length limits
+        try {
+          if (OLD_HOSTS.indexOf(location.hostname) !== -1) {
+            var storage = {}
+            for (var i = 0; i < localStorage.length; i++) {
+              var k = localStorage.key(i)
+              storage[k] = localStorage.getItem(k)
+            }
+            var pack = function () { return encodeURIComponent(JSON.stringify({ s: storage, h: location.hash })) }
+            var payload = pack()
+            // An uploaded background photo can be huge; leave it behind rather than lose the login
+            if (payload.length > MAX_URL && storage.backgroundImage && storage.backgroundImage.indexOf('data:') === 0) {
+              delete storage.backgroundImage
+              payload = pack()
+            }
+            var target = NEW_ORIGIN + location.pathname + location.search
+            location.replace(payload.length <= MAX_URL ? target + PREFIX + payload : target + location.hash)
+            return
+          }
+          if (location.hash.indexOf(PREFIX) === 0) {
+            var data = JSON.parse(decodeURIComponent(location.hash.slice(PREFIX.length)))
+            var incoming = data.s || {}
+            // Anything already saved here is newer, so only fill in what's missing
+            for (var key in incoming) {
+              if (Object.prototype.hasOwnProperty.call(incoming, key) && localStorage.getItem(key) === null) {
+                localStorage.setItem(key, incoming[key])
+              }
+            }
+            history.replaceState(null, '', location.pathname + location.search + (data.h || ''))
+          }
+        } catch (e) {
+          if (location.hash.indexOf(PREFIX) === 0) history.replaceState(null, '', location.pathname + location.search)
+        }
+      })()
+    </script>
     
     <!-- Google tag (gtag.js) -->
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-WCS8ZNQC6T"></script>

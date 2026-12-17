@@ -952,12 +952,12 @@ function App() {
           )}
           {error && <div className="error">{error}</div>}
           <a
-            href="https://usecanvascalc.com"
+            href="https://about.usecanvascalc.com"
             target="_blank"
             rel="noopener noreferrer"
             className="marketing-link"
           >
-            Learn more at usecanvascalc.com →
+            Learn more at about.usecanvascalc.com →
           </a>
         </div>
       </div>
