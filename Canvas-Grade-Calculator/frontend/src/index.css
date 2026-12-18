@@ -1,99 +1,151 @@
-@import url('https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&display=swap');
-
 :root {
-  /* Surfaces: tinted glass over the background photo */
-  --page: #10141c;
-  --panel: rgba(255, 255, 255, 0.09);
-  --panel-solid: rgba(18, 24, 36, 0.92);
-  --glass-blur: blur(24px) saturate(160%);
-  --glass-edge: inset 0 1px 0 rgba(255, 255, 255, 0.18);
-  --raised: rgba(255, 255, 255, 0.06);
-  --raised-hover: rgba(255, 255, 255, 0.11);
-  --line: rgba(255, 255, 255, 0.16);
-  --line-strong: rgba(255, 255, 255, 0.26);
-  /* Solid surfaces for data (tables, inputs, summaries) */
-  --solid: #141a26;
-  --solid-2: #1c2433;
-  --solid-line: rgba(255, 255, 255, 0.07);
-
-  /* Text */
-  --text: #f1f3f7;
-  --muted: rgba(241, 243, 247, 0.62);
-  /* Accent: sky blue */
-  --accent: #5aa9ff;
-  --accent-hover: #7bbcff;
-  --accent-ink: #061a33;
-  --accent-soft: rgba(90, 169, 255, 0.16);
-  /* Grade direction */
-  --up: #3dba7e;
-  --down: #e8604c;
-  /* Letter grade bands, green to red */
-  --grade-a: #3dba7e;
-  --grade-b: #a3c94a;
-  --grade-c: #f2c14e;
-  --grade-d: #ef8a3c;
-  --grade-f: #e8604c;
+  --line: #e2e6df;
+  --ink: #192e28;
+  --green: #175948;
+  --muted: #626e68;
+  font:
+    15px/1.45 -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
+  background: #fafaf7;
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
 }
-
 * {
+  box-sizing: border-box;
   margin: 0;
   padding: 0;
-  box-sizing: border-box;
 }
-
-/* Form controls don't inherit the page font by default */
 button,
 input,
 select,
 textarea {
-  font-family: inherit;
+  font: inherit;
+  color: inherit;
 }
-
-body::before {
-  content: '';
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  backdrop-filter: blur(4px);
-  z-index: -1;
+button,
+summary,
+select {
+  cursor: pointer;
 }
-
-body {
-  font-family: 'Onest', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  background: var(--page);
-  color: var(--text);
-  min-height: 100vh;
-  position: relative;
-}
-
-#root {
-  min-height: 100vh;
-  position: relative;
-}
-
-.fixed-watermark {
-  position: fixed;
-  bottom: 1.5rem;
-  left: 1.5rem;
-  color: rgba(255, 255, 255, 0.25);
-  font-size: 0.8rem;
+button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: none;
+  border: 0;
   font-weight: 500;
-  letter-spacing: 0.5px;
-  z-index: 1000;
-  pointer-events: none;
-  user-select: none;
-  transition: opacity 0.3s ease;
+  transition:
+    background 0.15s,
+    color 0.15s;
 }
-
-.fixed-watermark:hover {
-  color: rgba(255, 255, 255, 0.5);
+button:disabled {
+  cursor: default;
+  opacity: 0.55;
 }
-
-/* Hide fixed watermark on loading screens */
-.loading-overlay ~ .fixed-watermark {
-  opacity: 0;
+button:hover:not(:disabled),
+a:hover {
+  color: var(--green);
+}
+a {
+  color: inherit;
+  text-decoration: none;
+}
+:focus-visible {
+  outline: 3px solid #479782;
+  outline-offset: 3px;
+}
+input,
+textarea,
+select {
+  background: white;
+  height: 44px;
+  border: 1px solid #cfd6d0;
+  border-radius: 8px;
+  padding: 0 12px;
+  min-width: 0;
+}
+textarea {
+  padding: 12px;
+  width: 100%;
+  height: auto;
+  resize: vertical;
+  margin-bottom: 14px;
+}
+input:focus,
+textarea:focus {
+  outline: none;
+  border-color: var(--green);
+  box-shadow: 0 0 0 3px #17594815;
+}
+h1 {
+  font:
+    normal 46px/1.1 Georgia,
+    serif;
+  letter-spacing: -0.045em;
+}
+h2 {
+  font-size: 22px;
+  letter-spacing: -0.035em;
+  font-weight: 600;
+}
+svg {
+  flex: none;
+  stroke-width: 1.75;
+}
+.primary {
+  background: var(--green);
+  color: white;
+  border-radius: 9px;
+  min-height: 44px;
+  padding: 0 18px;
+  font-weight: 600;
+}
+button.primary:hover:not(:disabled) {
+  background: #103f34;
+  color: white;
+}
+[role='alert'],
+.late {
+  color: #a53c29;
+}
+dialog {
+  margin: auto;
+  border: 0;
+  border-radius: 16px;
+  max-height: 90dvh;
+  width: min(566px, 94vw);
+  color: inherit;
+  background: #fffefa;
+}
+dialog::backdrop {
+  background: #11271f70;
+}
+body:has(dialog[open]) {
+  overflow: hidden;
+}
+.dialog-body {
+  padding: clamp(16px, 4vw, 28px);
+}
+.dialog-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 20px;
+  overflow-wrap: anywhere;
+}
+.dialog-top button {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border-radius: 50%;
+  background: #edf2ec;
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
 }

@@ -6,6 +6,8 @@ from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 import os
 import concurrent.futures
+from datetime import datetime, timedelta, timezone
+from urllib.parse import parse_qs, urljoin, urlsplit
 
 app = Flask(__name__)
 CORS(app)
@@ -21,131 +23,108 @@ def get_base_url(canvas_url):
     clean_url = canvas_url.replace('https://', '').replace('http://', '').rstrip('/')
     return f"https://{clean_url}/api/v1"
 
+def canvas_pages(url, headers, *, parallel=False):
+    """Follow Canvas pagination, including cursor links without a last page."""
+    def numbered_page(page_url):
+        response = requests.get(page_url, headers=headers, timeout=(3, 12))
+        response.raise_for_status()
+        return response.json()
+
+    origin = urlsplit(url)
+    seen = set()
+    with requests.Session() as session:
+        while url:
+            target = urlsplit(url)
+            if (target.scheme, target.netloc) != (origin.scheme, origin.netloc) or url in seen:
+                raise requests.RequestException("Invalid Canvas pagination link")
+            seen.add(url)
+            response = session.get(url, headers=headers, timeout=(3, 8))
+            response.raise_for_status()
+            yield from response.json()
+            # Only parallelize individual course drill-downs. Dashboard requests
+            # already run across courses in parallel and must not nest pools.
+            if parallel and len(seen) == 1:
+                last_url = response.links.get('last', {}).get('url', '')
+                last = parse_qs(urlsplit(last_url).query).get('page', [''])[0]
+                if last.isdecimal() and int(last) > 1:
+                    pages = (f"{url}&page={n}" for n in range(2, int(last) + 1))
+                    with concurrent.futures.ThreadPoolExecutor(max_workers=10) as executor:
+                        for rows in executor.map(numbered_page, pages):
+                            yield from rows
+                    return
+            link = response.links.get('next', {}).get('url')
+            url = urljoin(url, link) if link else None
+
+
+def submission_url(base, course_id):
+    return (f"{base}/courses/{course_id}/students/submissions"
+            f"?student_ids[]={USER_ID}&include[]=assignment&per_page=100")
+
+
 @app.route('/api/courses', methods=['POST'])
 def get_courses():
     token = request.json.get('token')
-    canvas_url = request.json.get('canvasUrl', 'cuhsd.instructure.com')
-
     if not token:
         return jsonify({'error': 'Token required'}), 400
 
-    BASE_URL = get_base_url(canvas_url)
+    base = get_base_url(request.json.get('canvasUrl', 'cuhsd.instructure.com'))
     headers = make_headers(token)
+    user_url = f"{base}/users/{USER_ID}"
+    courses_url = (f"{user_url}/courses?enrollment_state=active&per_page=100"
+                   "&include[]=enrollments&include[]=total_scores")
 
-    # Get user info for logging and response
-    try:
-        user_response = requests.get(f"{BASE_URL}/users/{USER_ID}", headers=headers, timeout=5)
-        if user_response.status_code == 200:
-            user_data = user_response.json()
-            username = user_data.get('name', 'Unknown User')
-            user_id = user_data.get('id', 'Unknown ID')
-            user_info = {'name': username, 'id': user_id}
-            print(f"\n{'='*60}")
-            print(f"👤 USER LOGIN: {username} (ID: {user_id})")
-            print(f"🌐 Canvas: {canvas_url}")
-            print(f"{'='*60}")
-    except:
-        user_info = {'name': 'Unknown User', 'id': 'Unknown ID'}
+    def profile():
+        try:
+            response = requests.get(user_url, headers=headers, timeout=5)
+            response.raise_for_status()
+            user = response.json()
+            return {'name': user.get('name', 'Unknown User'), 'id': user.get('id')}
+        except requests.RequestException:
+            return {'name': 'Unknown User', 'id': None}
 
-    courses_url = f"{BASE_URL}/users/{USER_ID}/courses?enrollment_state=active&include[]=enrollments&include[]=total_scores"
-    
-    try:
-        response = requests.get(courses_url, headers=headers)
-        response.raise_for_status()
-        courses = response.json()
-        
-        # Helper function to calculate grade for a course (fallback)
-        def calculate_course_grade(course_id):
+    def fetch_list(url):
+        return list(canvas_pages(url, headers))
+
+    # Overlap the profile lookup with the course list. Only missing scores
+    # require additional data. Share a single worker budget across all courses.
+    result = []
+    pending = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=10) as executor:
+        user = executor.submit(profile)
+        try:
+            for course in canvas_pages(courses_url, headers):
+                summary = {
+                    'id': course['id'], 'name': course.get('name', 'Unnamed Course'),
+                    'current_score': None, 'current_grade': None,
+                }
+                for enrollment in course.get('enrollments', []):
+                    if enrollment.get('computed_current_score') is not None:
+                        summary['current_score'] = enrollment['computed_current_score']
+                        summary['current_grade'] = enrollment.get('computed_current_grade')
+                result.append(summary)
+                if summary['current_score'] is None:
+                    groups_url = f"{base}/courses/{course['id']}/assignment_groups?per_page=100"
+                    pending.append((
+                        summary,
+                        executor.submit(fetch_list, submission_url(base, course['id'])),
+                        executor.submit(fetch_list, groups_url),
+                    ))
+        except requests.RequestException as error:
+            status = error.response.status_code if error.response is not None else 502
+            return jsonify({'error': 'Could not load courses.'}), status if status in (401, 403) else 502
+
+        for summary, submissions, groups in pending:
             try:
-                # Get assignments and assignment groups for this course
-                assignments_url = f"{BASE_URL}/courses/{course_id}/students/submissions?student_ids[]={USER_ID}&include[]=assignment&include[]=submission_comments&per_page=50"
-                groups_url = f"{BASE_URL}/courses/{course_id}/assignment_groups?include[]=assignments"
-                
-                assignments_response = requests.get(assignments_url, headers=headers, timeout=10)
-                groups_response = requests.get(groups_url, headers=headers, timeout=10)
-                
-                if assignments_response.status_code == 200 and groups_response.status_code == 200:
-                    assignments_data = assignments_response.json()
-                    groups_data = groups_response.json()
-                    
-                    # Calculate grade using existing logic
-                    calculated_grade = calculate_grade_logic(assignments_data, groups_data)
-                    return calculated_grade
-                    
-            except Exception as e:
-                return None
-            
-            return None
-        
-        def process_course(course):
-            enrollments = course.get("enrollments", [])
-            current_score = None
-            current_grade = None
+                score = calculate_grade_logic(submissions.result(), groups.result())
+                if score is not None:
+                    summary['current_score'] = round(score, 2)
+                    summary['current_grade'] = score_to_letter_grade(score)
+            except (requests.RequestException, ValueError, KeyError, TypeError, AttributeError):
+                # One unavailable course must not prevent the others from loading.
+                continue
 
-            # Get grade from enrollment data
-            for e in enrollments:
-                if "computed_current_score" in e:
-                    current_score = e["computed_current_score"]
-                    current_grade = e["computed_current_grade"]
+    return jsonify(courses=result, user=user.result())
 
-            # If no grade available (locked), calculate it manually
-            if current_score is None:
-                calculated_score = calculate_course_grade(course.get('id'))
-                if calculated_score is not None:
-                    current_score = round(calculated_score, 2)
-                    if calculated_score >= 97:
-                        current_grade = "A+"
-                    elif calculated_score >= 93:
-                        current_grade = "A"
-                    elif calculated_score >= 90:
-                        current_grade = "A-"
-                    elif calculated_score >= 87:
-                        current_grade = "B+"
-                    elif calculated_score >= 83:
-                        current_grade = "B"
-                    elif calculated_score >= 80:
-                        current_grade = "B-"
-                    elif calculated_score >= 77:
-                        current_grade = "C+"
-                    elif calculated_score >= 73:
-                        current_grade = "C"
-                    elif calculated_score >= 70:
-                        current_grade = "C-"
-                    elif calculated_score >= 67:
-                        current_grade = "D+"
-                    elif calculated_score >= 63:
-                        current_grade = "D"
-                    elif calculated_score >= 60:
-                        current_grade = "D-"
-                    else:
-                        current_grade = "F"
-
-            return {
-                'id': course.get('id'),
-                'name': course.get('name', 'Unnamed Course'),
-                'current_score': current_score,
-                'current_grade': current_grade
-            }
-
-        # Process all courses in parallel (each fires 2 Canvas API calls concurrently)
-        with concurrent.futures.ThreadPoolExecutor(max_workers=10) as executor:
-            result = list(executor.map(process_course, courses))
-        
-        # Print course summary (without grades for privacy)
-        print(f"📚 Courses loaded:")
-        for course in result:
-            print(f"   • {course['name']}")
-        print(f"{'='*60}\n")
-        
-        # Include user info in response
-        response_data = {
-            'courses': result,
-            'user': user_info
-        }
-        
-        return jsonify(response_data)
-    except requests.exceptions.RequestException as e:
-        return jsonify({'error': str(e)}), 500
 
 @app.route('/api/course/<int:course_id>/assignments', methods=['POST'])
 def get_assignments(course_id):
@@ -155,57 +134,13 @@ def get_assignments(course_id):
     if not token:
         return jsonify({'error': 'Token required'}), 400
 
-    print(f"📖 Loading assignments for course ID: {course_id}")
-
-    BASE_URL = get_base_url(canvas_url)
-    headers = make_headers(token)
-    base_url = f"{BASE_URL}/courses/{course_id}/students/submissions?student_ids[]={USER_ID}&include[]=assignment&include[]=submission_comments&per_page=100"
-
-    def fetch_page(url):
-        try:
-            response = requests.get(url, headers=headers, timeout=45)
-            response.raise_for_status()
-            content_type = response.headers.get('Content-Type', '')
-            if 'application/json' not in content_type:
-                return [], None
-            return response.json(), response.headers.get('link', '')
-        except Exception:
-            return [], None
-
+    url = submission_url(get_base_url(canvas_url), course_id) + "&include[]=submission_comments"
     try:
-        # Fetch first page to discover pagination
-        first_page, link_header = fetch_page(base_url)
-        if first_page is None:
-            return jsonify({'error': 'Canvas returned an invalid response.'}), 500
+        return jsonify(list(canvas_pages(url, make_headers(token), parallel=True)))
+    except requests.RequestException:
+        # A partial submission list would lead to incorrect projected grades.
+        return jsonify({'error': 'Failed to load all course assignments.'}), 502
 
-        assignments = list(first_page)
-
-        # Parse last page number from Link header
-        last_page = 1
-        if link_header:
-            for part in link_header.split(','):
-                if 'rel="last"' in part:
-                    try:
-                        last_url = part[part.find('<')+1:part.find('>')]
-                        import re
-                        match = re.search(r'[?&]page=(\d+)', last_url)
-                        if match:
-                            last_page = int(match.group(1))
-                    except Exception:
-                        pass
-
-        # Fetch remaining pages in parallel
-        if last_page > 1:
-            remaining_urls = [f"{base_url}&page={p}" for p in range(2, last_page + 1)]
-            with concurrent.futures.ThreadPoolExecutor(max_workers=10) as executor:
-                for page_data, _ in executor.map(fetch_page, remaining_urls):
-                    if page_data:
-                        assignments.extend(page_data)
-
-        print(f"   ✓ Loaded {len(assignments)} assignments")
-        return jsonify(assignments)
-    except requests.exceptions.RequestException as e:
-        return jsonify({'error': f'Failed to load course data: {str(e)}'}), 500
 
 @app.route('/api/course/<int:course_id>/groups', methods=['POST'])
 def get_assignment_groups(course_id):
@@ -217,12 +152,10 @@ def get_assignment_groups(course_id):
     
     BASE_URL = get_base_url(canvas_url)
     headers = make_headers(token)
-    url = f"{BASE_URL}/courses/{course_id}/assignment_groups?include[]=assignments"
-    
+    url = f"{BASE_URL}/courses/{course_id}/assignment_groups?per_page=100"
+
     try:
-        response = requests.get(url, headers=headers)
-        response.raise_for_status()
-        return jsonify(response.json())
+        return jsonify(list(canvas_pages(url, headers)))
     except requests.exceptions.RequestException as e:
         return jsonify({'error': str(e)}), 500
 
@@ -360,215 +293,87 @@ def calculate_grade():
     
     return jsonify({'grade': grade})
 
-@app.route('/api/upcoming-assignments', methods=['POST'])
-def get_upcoming_assignments():
-    token = request.json.get('token')
-    canvas_url = request.json.get('canvasUrl', 'cuhsd.instructure.com')
-    
-    if not token:
-        return jsonify({'error': 'Token required'}), 400
-    
-    print(f"📅 Fetching upcoming assignments...")
-    
-    BASE_URL = get_base_url(canvas_url)
-    headers = make_headers(token)
-    
-    try:
-        from datetime import datetime, timedelta
-        import concurrent.futures
-        
-        # Get all active courses
-        courses_url = f"{BASE_URL}/users/{USER_ID}/courses?enrollment_state=active&per_page=100"
-        courses_response = requests.get(courses_url, headers=headers)
-        courses_response.raise_for_status()
-        courses = courses_response.json()
-        
-        upcoming = []
-        from datetime import timezone
-        now = datetime.now(timezone.utc)
-        
-        def fetch_course_assignments(course):
-            course_id = course.get('id')
-            course_name = course.get('name', 'Unknown Course')
-            course_upcoming = []
-            
-            try:
-                # Get assignments with submission status
-                assignments_url = f"{BASE_URL}/courses/{course_id}/assignments?per_page=50"
-                submissions_url = f"{BASE_URL}/courses/{course_id}/students/submissions?student_ids[]={USER_ID}&per_page=50"
-                
-                assignments_response = requests.get(assignments_url, headers=headers, timeout=5)
-                submissions_response = requests.get(submissions_url, headers=headers, timeout=5)
-                
-                if assignments_response.status_code == 200 and submissions_response.status_code == 200:
-                    assignments = assignments_response.json()
-                    submissions = submissions_response.json()
-                    
-                    # Create a map of assignment_id to submission status
-                    submission_map = {}
-                    for submission in submissions:
-                        assignment_id = submission.get('assignment_id')
-                        workflow_state = submission.get('workflow_state')
-                        score = submission.get('score')
-                        
-                        # Consider assignment completed if:
-                        # 1. It has been graded (score is not None)
-                        # 2. It has been submitted (workflow_state is 'submitted' or 'graded')
-                        is_completed = (score is not None) or (workflow_state in ['submitted', 'graded', 'pending_review'])
-                        submission_map[assignment_id] = is_completed
-                    
-                    for assignment in assignments:
-                        assignment_id = assignment.get('id')
-                        due_at = assignment.get('due_at')
-                        
-                        # Skip if assignment is completed/graded
-                        if submission_map.get(assignment_id, False):
-                            continue
-                        
-                        if due_at:
-                            try:
-                                due_date = datetime.fromisoformat(due_at.replace('Z', '+00:00'))
-                                # Only include future assignments (within next 60 days)
-                                if due_date > now and due_date < now + timedelta(days=60):
-                                    course_upcoming.append({
-                                        'course_name': course_name,
-                                        'assignment_name': assignment.get('name', 'Unnamed Assignment'),
-                                        'due_at': due_at,
-                                        'lock_at': assignment.get('lock_at'),
-                                        'points_possible': assignment.get('points_possible', 0),
-                                        'html_url': assignment.get('html_url', '')
-                                    })
-                            except Exception as e:
-                                pass
-            except:
-                pass
-            
-            return course_upcoming
-        
-        # Fetch assignments from all courses in parallel (max 5 at a time)
-        with concurrent.futures.ThreadPoolExecutor(max_workers=5) as executor:
-            results = executor.map(fetch_course_assignments, courses)
-            for course_upcoming in results:
-                upcoming.extend(course_upcoming)
-        
-        # Sort by due date
-        upcoming.sort(key=lambda x: datetime.fromisoformat(x['due_at'].replace('Z', '+00:00')))
-        
-        print(f"   ✓ Found {len(upcoming)} upcoming assignments")
-        
-        return jsonify(upcoming[:10])  # Return top 10 upcoming
-    except requests.exceptions.RequestException as e:
-        return jsonify({'error': str(e)}), 500
+def agenda_for_course(base, headers, course, now):
+    """One submission stream supplies due dates and completion for both lists."""
+    items = []
+    for submission in canvas_pages(submission_url(base, course['id']), headers):
+        if submission.get('score') is not None or submission.get('workflow_state') in (
+            'submitted', 'graded', 'pending_review'
+        ):
+            continue
+        assignment = submission.get('assignment') or {}
+        due_at = assignment.get('due_at')
+        if not due_at:
+            continue
+        try:
+            due = datetime.fromisoformat(due_at.replace('Z', '+00:00'))
+            if not now - timedelta(days=90) < due < now + timedelta(days=60) or due == now:
+                continue
+            item = {
+                'course_id': course['id'],
+                'course_name': course.get('name', 'Unknown Course'),
+                'assignment_name': assignment.get('name', 'Unnamed Assignment'),
+                'due_at': due_at,
+                'lock_at': assignment.get('lock_at'),
+                'points_possible': assignment.get('points_possible', 0),
+                'html_url': assignment.get('html_url') or '',
+                'assignment_id': assignment.get('id'),
+            }
+            if due < now:
+                lock = item['lock_at']
+                item['is_locked'] = bool(lock) and datetime.fromisoformat(lock.replace('Z', '+00:00')) < now
+                item['days_overdue'] = (now - due).days
+            items.append((due, item))
+        except (ValueError, TypeError, AttributeError):
+            continue
+    return items
 
-@app.route('/api/overdue-assignments', methods=['POST'])
-def get_overdue_assignments():
+
+@app.route('/api/agenda', methods=['POST'])
+@app.route('/api/upcoming-assignments', methods=['POST'], defaults={'section': 'upcoming'})
+@app.route('/api/overdue-assignments', methods=['POST'], defaults={'section': 'overdue'})
+def get_agenda(section=None):
     token = request.json.get('token')
-    canvas_url = request.json.get('canvasUrl', 'cuhsd.instructure.com')
-    
     if not token:
         return jsonify({'error': 'Token required'}), 400
-    
-    print(f"⚠️  Fetching overdue assignments...")
-    
-    BASE_URL = get_base_url(canvas_url)
+    base = get_base_url(request.json.get('canvasUrl', 'cuhsd.instructure.com'))
     headers = make_headers(token)
-    
-    try:
-        from datetime import datetime, timedelta
-        import concurrent.futures
-        
-        # Get all active courses
-        courses_url = f"{BASE_URL}/users/{USER_ID}/courses?enrollment_state=active&per_page=100"
-        courses_response = requests.get(courses_url, headers=headers)
-        courses_response.raise_for_status()
-        courses = courses_response.json()
-        
-        overdue = []
-        from datetime import timezone
-        now = datetime.now(timezone.utc)
-        
-        def fetch_course_overdue_assignments(course):
-            course_id = course.get('id')
-            course_name = course.get('name', 'Unknown Course')
-            course_overdue = []
-            
+    courses = request.json.get('courses')
+    if courses is None:
+        try:
+            url = f"{base}/users/{USER_ID}/courses?enrollment_state=active&per_page=100"
+            courses = list(canvas_pages(url, headers))
+        except requests.RequestException as error:
+            return jsonify({'error': str(error)}), 502
+    elif not isinstance(courses, list) or len(courses) > 100 or any(
+        not isinstance(c, dict) or type(c.get('id')) is not int for c in courses
+    ):
+        return jsonify({'error': 'Invalid course list'}), 400
+
+    now = datetime.now(timezone.utc)
+    items = []
+    failures = 0
+    unique_courses = {course['id']: course for course in courses}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=10) as executor:
+        jobs = [executor.submit(agenda_for_course, base, headers, course, now)
+                for course in unique_courses.values()]
+        for job in concurrent.futures.as_completed(jobs):
             try:
-                # Get assignments with submission status
-                assignments_url = f"{BASE_URL}/courses/{course_id}/assignments?per_page=50"
-                submissions_url = f"{BASE_URL}/courses/{course_id}/students/submissions?student_ids[]={USER_ID}&per_page=50"
-                
-                assignments_response = requests.get(assignments_url, headers=headers, timeout=5)
-                submissions_response = requests.get(submissions_url, headers=headers, timeout=5)
-                
-                if assignments_response.status_code == 200 and submissions_response.status_code == 200:
-                    assignments = assignments_response.json()
-                    submissions = submissions_response.json()
-                    
-                    # Create a map of assignment_id to submission status
-                    submission_map = {}
-                    for submission in submissions:
-                        assignment_id = submission.get('assignment_id')
-                        workflow_state = submission.get('workflow_state')
-                        score = submission.get('score')
-                        
-                        # Consider assignment completed if:
-                        # 1. It has been graded (score is not None)
-                        # 2. It has been submitted (workflow_state is 'submitted' or 'graded')
-                        is_completed = (score is not None) or (workflow_state in ['submitted', 'graded', 'pending_review'])
-                        submission_map[assignment_id] = is_completed
-                    
-                    for assignment in assignments:
-                        assignment_id = assignment.get('id')
-                        due_at = assignment.get('due_at')
-                        lock_at = assignment.get('lock_at')
-                        
-                        # Skip if assignment is completed/graded
-                        if submission_map.get(assignment_id, False):
-                            continue
-                        
-                        if due_at:
-                            try:
-                                due_date = datetime.fromisoformat(due_at.replace('Z', '+00:00'))
-                                lock_date = None
-                                if lock_at:
-                                    lock_date = datetime.fromisoformat(lock_at.replace('Z', '+00:00'))
-                                
-                                # Only include overdue assignments (past due but within last 90 days)
-                                if due_date < now and due_date > now - timedelta(days=90):
-                                    # Check if assignment is still accessible (not locked)
-                                    is_locked = lock_date and lock_date < now
-                                    
-                                    course_overdue.append({
-                                        'course_name': course_name,
-                                        'assignment_name': assignment.get('name', 'Unnamed Assignment'),
-                                        'due_at': due_at,
-                                        'lock_at': lock_at,
-                                        'is_locked': is_locked,
-                                        'points_possible': assignment.get('points_possible', 0),
-                                        'html_url': assignment.get('html_url', ''),
-                                        'days_overdue': (now - due_date).days
-                                    })
-                            except Exception as e:
-                                pass
-            except:
-                pass
-            
-            return course_overdue
-        
-        # Fetch assignments from all courses in parallel (max 5 at a time)
-        with concurrent.futures.ThreadPoolExecutor(max_workers=5) as executor:
-            results = executor.map(fetch_course_overdue_assignments, courses)
-            for course_overdue in results:
-                overdue.extend(course_overdue)
-        
-        # Sort by due date (most recently overdue first)
-        overdue.sort(key=lambda x: datetime.fromisoformat(x['due_at'].replace('Z', '+00:00')), reverse=True)
-        
-        print(f"   ✓ Found {len(overdue)} overdue assignments")
-        
-        return jsonify(overdue[:15])  # Return top 15 overdue
-    except requests.exceptions.RequestException as e:
-        return jsonify({'error': str(e)}), 500
+                items.extend(job.result())
+            except requests.RequestException:
+                failures += 1
+    if failures and failures == len(jobs) and not section:
+        return jsonify({'error': 'Could not load the agenda from Canvas.'}), 502
+
+    items.sort(key=lambda pair: pair[0])
+    agenda = {
+        'upcoming': [item for due, item in items if due > now][:10],
+        'overdue': [item for due, item in reversed(items) if due < now][:15],
+    }
+    if failures:
+        agenda['partial'] = True
+    return jsonify(agenda[section] if section else agenda)
+
 
 def calculate_grade_logic(assignments, assignment_groups, modifications=None):
     group_map = {g['id']: g for g in assignment_groups}

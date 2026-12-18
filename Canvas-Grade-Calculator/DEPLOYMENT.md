@@ -22,7 +22,7 @@
      - **Root Directory**: `backend`
      - **Environment**: Python 3
      - **Build Command**: `pip install -r requirements.txt`
-     - **Start Command**: `gunicorn app:app`
+     - **Start Command**: `gunicorn --threads 4 app:app`
    - Click "Create Web Service"
    - Wait for deployment (5-10 minutes)
    - Copy your backend URL (e.g., `https://canvas-grade-calculator-api.onrender.com`)

@@ -1,0 +1,118 @@
+.prefs {
+  font-size: 14px;
+  --prefs-rule: 1px solid #e2e6df;
+}
+.prefs h3 {
+  font-size: 15px;
+  margin: 20px 0 8px;
+}
+.prefs p {
+  color: #626e68;
+  line-height: 1.5;
+  margin: 6px 0 12px;
+}
+.prefs p[role='alert'] {
+  color: #9b3826;
+}
+.prefs-preview {
+  display: block;
+  width: 100%;
+  object-fit: cover;
+  height: 100px;
+  border-radius: 10px;
+}
+.prefs-cover,
+.prefs-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 10px;
+}
+.prefs-cover select,
+.prefs button:not(.primary) {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 7px;
+  background: transparent;
+  color: #175948;
+  border: var(--prefs-rule);
+  border-radius: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+  font: inherit;
+  cursor: pointer;
+}
+.prefs-cover select {
+  flex: 1;
+  min-width: 0;
+  color: inherit;
+}
+.prefs-cover [hidden] {
+  display: none;
+}
+.prefs ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.prefs .prefs-row {
+  display: grid;
+  position: relative;
+  grid-template-columns: 40px minmax(0, 1fr) 40px;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 0;
+  background: #fffefa;
+  border-top: var(--prefs-rule);
+}
+.prefs-row label span {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  margin-bottom: 5px;
+  font-weight: 500;
+}
+.prefs-row input {
+  width: 100%;
+  min-width: 0;
+}
+.prefs .prefs-row button {
+  padding: 0;
+  color: #626e68;
+  border: none;
+}
+.prefs .prefs-row .prefs-grip {
+  touch-action: none;
+  cursor: grab;
+}
+.prefs .prefs-row .prefs-grip:active {
+  cursor: grabbing;
+}
+.prefs button:not(.primary):hover {
+  background: #eff5ef;
+}
+.prefs :focus-visible {
+  outline: 2px solid #175948;
+  outline-offset: 2px;
+}
+.prefs-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  padding: 12px 0;
+  background: #fffefa;
+  border-top: var(--prefs-rule);
+  justify-content: flex-end;
+}
+@media (max-width: 600px) {
+  .prefs-row input,
+  .prefs-cover select {
+    font-size: 16px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .prefs-row {
+    transition: none !important;
+  }
+}
