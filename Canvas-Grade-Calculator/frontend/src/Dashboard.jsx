@@ -1,3 +1,4 @@
+import { coverPhoto } from './photos'
 import {
   ChevronRight,
   BookOpen,
@@ -13,7 +14,7 @@ import {
   CalendarDays,
 } from 'lucide-react'
 const types = [
-  [/math|calculus|algebra|geometry/i, Calculator, '#296c59', '#e2f0e8'],
+  [/math|calculus|algebra|geometry/i, Calculator, '#3454bd', '#e8edff'],
   [/english|literature|writing/i, BookOpen, '#986032', '#f9ebd9'],
   [/chem|biology|science/i, FlaskConical, '#346b96', '#e6eff9'],
   [/history|government|economics/i, Landmark, '#755794', '#eee8f7'],
@@ -58,9 +59,7 @@ export default function Dashboard({
     <>
       <div
         className="cover"
-        style={
-          prefs.background ? { backgroundImage: 'url(' + JSON.stringify(prefs.background) + ')' } : {}
-        }
+        style={{ backgroundImage: 'url(' + JSON.stringify(coverPhoto(prefs.background)) + ')' }}
       >
         <div>
           <p>

@@ -1,3 +1,4 @@
+import { photos, coverPhoto } from './photos'
 import React, { useRef, useState } from 'react'
 import {
   closestCenter,
@@ -19,7 +20,10 @@ import { Eye, EyeOff, GripVertical, Upload } from 'lucide-react'
 import './Preferences.css'
 
 const covers = [
-  { name: 'Valley (default)', url: '' },
+  { name: 'Mountain Peak (default)', url: '' },
+  ...photos.slice(1).map(({ name, src }) => ({ name, url: src })),
+  { name: 'Illustrated valley', url: '/panorama.webp' },
+  { name: 'Illustrated lake', url: '/valley.webp' },
   {
     name: 'Solid Dark',
     url:
@@ -29,24 +33,12 @@ const covers = [
       ),
   },
   {
-    name: 'Mountain Peak',
-    url: 'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=1920&q=80',
-  },
-  {
-    name: 'Ocean Waves',
-    url: 'https://images.unsplash.com/photo-1505142468610-359e7d316be0?w=1920&q=80',
-  },
-  {
     name: 'Turquoise Lake',
     url: 'https://images.unsplash.com/photo-1501785888041-af3ef285b470?w=1920&q=80',
   },
   {
     name: 'Alpine Valley',
     url: 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?w=1920&q=80',
-  },
-  {
-    name: 'Yosemite Dawn',
-    url: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=1920&q=80',
   },
   {
     name: 'Snowy Summits',
@@ -138,6 +130,10 @@ async function resizeCover(file) {
 }
 
 export default function Preferences({ courses, names, hidden, background, onSave, onClose }) {
+  if (background) {
+    background = coverPhoto(background)
+    if (background === photos[0].src) background = ''
+  }
   const [ordered, setOrdered] = useState(courses)
   const [aliases, setAliases] = useState(names)
   const [visibility, setVisibility] = useState(hidden)
@@ -188,7 +184,7 @@ export default function Preferences({ courses, names, hidden, background, onSave
       <img
         className="prefs-preview"
         alt="Course dashboard cover preview"
-        src={cover.replace('w=1920', 'w=800') || '/panorama.webp'}
+        src={coverPhoto(cover).replace('w=1920', 'w=800')}
       />
       <div className="prefs-cover">
         <select

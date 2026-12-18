@@ -1,13 +1,13 @@
 .prefs {
   font-size: 14px;
-  --prefs-rule: 1px solid #e2e6df;
+  --prefs-rule: 1px solid #e4e8f2;
 }
 .prefs h3 {
   font-size: 15px;
   margin: 20px 0 8px;
 }
 .prefs p {
-  color: #626e68;
+  color: #5b6680;
   line-height: 1.5;
   margin: 6px 0 12px;
 }
@@ -34,7 +34,7 @@
   align-items: center;
   gap: 7px;
   background: transparent;
-  color: #175948;
+  color: #3156d7;
   border: var(--prefs-rule);
   border-radius: 8px;
   min-height: 44px;
@@ -62,7 +62,7 @@
   align-items: center;
   gap: 4px;
   padding: 10px 0;
-  background: #fffefa;
+  background: #fff;
   border-top: var(--prefs-rule);
 }
 .prefs-row label span {
@@ -79,7 +79,7 @@
 }
 .prefs .prefs-row button {
   padding: 0;
-  color: #626e68;
+  color: #5b6680;
   border: none;
 }
 .prefs .prefs-row .prefs-grip {
@@ -90,10 +90,10 @@
   cursor: grabbing;
 }
 .prefs button:not(.primary):hover {
-  background: #eff5ef;
+  background: #eef2ff;
 }
 .prefs :focus-visible {
-  outline: 2px solid #175948;
+  outline: 2px solid #3156d7;
   outline-offset: 2px;
 }
 .prefs-actions {
@@ -101,7 +101,7 @@
   bottom: 0;
   z-index: 2;
   padding: 12px 0;
-  background: #fffefa;
+  background: #fff;
   border-top: var(--prefs-rule);
   justify-content: flex-end;
 }

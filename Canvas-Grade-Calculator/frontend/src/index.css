@@ -1,14 +1,14 @@
 :root {
-  --line: #e2e6df;
-  --ink: #192e28;
-  --green: #175948;
-  --muted: #626e68;
+  --line: #e4e8f2;
+  --ink: #14213f;
+  --accent: #3156d7;
+  --muted: #5b6680;
   font:
     15px/1.45 -apple-system,
     BlinkMacSystemFont,
     'Segoe UI',
     sans-serif;
-  background: #fafaf7;
+  background: #f2f5fb;
   color: var(--ink);
   -webkit-font-smoothing: antialiased;
 }
@@ -47,14 +47,14 @@ button:disabled {
 }
 button:hover:not(:disabled),
 a:hover {
-  color: var(--green);
+  color: var(--accent);
 }
 a {
   color: inherit;
   text-decoration: none;
 }
 :focus-visible {
-  outline: 3px solid #479782;
+  outline: 3px solid #6885f7;
   outline-offset: 3px;
 }
 input,
@@ -62,7 +62,7 @@ textarea,
 select {
   background: white;
   height: 44px;
-  border: 1px solid #cfd6d0;
+  border: 1px solid #d3d9e7;
   border-radius: 8px;
   padding: 0 12px;
   min-width: 0;
@@ -77,8 +77,8 @@ textarea {
 input:focus,
 textarea:focus {
   outline: none;
-  border-color: var(--green);
-  box-shadow: 0 0 0 3px #17594815;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px #3156d715;
 }
 h1 {
   font:
@@ -96,7 +96,7 @@ svg {
   stroke-width: 1.75;
 }
 .primary {
-  background: var(--green);
+  background: var(--accent);
   color: white;
   border-radius: 9px;
   min-height: 44px;
@@ -104,7 +104,7 @@ svg {
   font-weight: 600;
 }
 button.primary:hover:not(:disabled) {
-  background: #103f34;
+  background: #2341ac;
   color: white;
 }
 [role='alert'],
@@ -118,10 +118,10 @@ dialog {
   max-height: 90dvh;
   width: min(566px, 94vw);
   color: inherit;
-  background: #fffefa;
+  background: #fff;
 }
 dialog::backdrop {
-  background: #11271f70;
+  background: #101b3875;
 }
 body:has(dialog[open]) {
   overflow: hidden;
@@ -142,7 +142,7 @@ body:has(dialog[open]) {
   height: 34px;
   flex: none;
   border-radius: 50%;
-  background: #edf2ec;
+  background: #eef1fb;
 }
 @media (prefers-reduced-motion: reduce) {
   * {
